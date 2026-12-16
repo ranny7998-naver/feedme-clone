@@ -1,8 +1,9 @@
 import { Defuddle } from "defuddle/node";
 import { parseHTML } from "linkedom";
+import { Agent, fetch as undiciFetch } from "undici";
 
 import { parseHttpUrl } from "@/lib/parse-url";
-import { isBlockedUrl, type Resolver } from "@/lib/url-guard";
+import { createGuardedLookup, isBlockedAddressError, isBlockedUrl, type Resolver } from "@/lib/url-guard";
 
 export const FETCH_TIMEOUT_MS = 15_000;
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
@@ -65,7 +66,14 @@ async function readLimited(response: Response): Promise<string> {
 }
 
 async function fetchPage(start: URL, options: Options): Promise<{ html: string; url: URL }> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  // 기본 fetch는 검사를 통과한 IP로만 연결하는 Agent를 쓴다. 리다이렉트 hop도 같은 Agent를 거친다.
+  const agent = options.fetchImpl
+    ? undefined
+    : new Agent({ connect: { lookup: createGuardedLookup(options.resolve) } });
+  const fetchImpl =
+    options.fetchImpl ??
+    (((input: URL, init: RequestInit) =>
+      undiciFetch(input, { ...(init as object), dispatcher: agent })) as unknown as typeof fetch);
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)])
     : AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -104,11 +112,14 @@ async function fetchPage(start: URL, options: Options): Promise<{ html: string; 
   } catch (error) {
     if (error instanceof Failure) throw error;
     if (options.signal?.aborted) throw error;
+    if (isBlockedAddressError(error)) throw new Failure({ code: "blocked" });
     const name = (error as { name?: string } | null)?.name;
     if (name === "TimeoutError" || name === "AbortError") {
       throw new Failure({ code: "timeout" });
     }
     throw new Failure({ code: "fetch-failed" });
+  } finally {
+    agent?.destroy().catch(() => {});
   }
 }
 

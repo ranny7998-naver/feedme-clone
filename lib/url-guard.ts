@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 
 function ipv4Bytes(address: string): number[] {
   return address.split(".").map(Number);
@@ -32,6 +32,10 @@ function ipv6Bytes(address: string): number[] | null {
   return bytes;
 }
 
+function startsWith(bytes: number[], prefix: number[]): boolean {
+  return prefix.every((byte, index) => bytes[index] === byte);
+}
+
 function isBlockedIpv4([a, b, c]: number[]): boolean {
   return (
     a === 0 || // 0.0.0.0/8
@@ -60,11 +64,16 @@ export function isBlockedIp(address: string): boolean {
   if ((first & 0xfe) === 0xfc) return true; // fc00::/7
   if (first === 0xff) return true; // 멀티캐스트
   if (first === 0xfe && (bytes[1] & 0xc0) >= 0x80) return true; // fe80::/10, fec0::/10
-  const embedded = bytes.slice(12);
-  const mapped = bytes.slice(0, 10).every((byte) => byte === 0) && bytes[10] === 0xff && bytes[11] === 0xff;
-  const compatible = bytes.slice(0, 12).every((byte) => byte === 0);
-  const nat64 = bytes[0] === 0 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && bytes.slice(4, 12).every((byte) => byte === 0);
-  if (mapped || compatible || nat64) return isBlockedIpv4(embedded);
+  if (startsWith(bytes, [0x20, 0x01, 0, 0])) return true; // Teredo 2001::/32
+  if (startsWith(bytes, [0, 0x64, 0xff, 0x9b, 0, 1])) return true; // 로컬 NAT64 64:ff9b:1::/48
+  if (startsWith(bytes, [0x20, 0x02])) return isBlockedIpv4(bytes.slice(2, 6)); // 6to4 2002::/16
+  const zero = (from: number, to: number) => bytes.slice(from, to).every((byte) => byte === 0);
+  const mapped = zero(0, 10) && bytes[10] === 0xff && bytes[11] === 0xff; // ::ffff:a.b.c.d
+  const translated = zero(0, 8) && bytes[8] === 0xff && bytes[9] === 0xff && zero(10, 12); // ::ffff:0:a.b.c.d
+  const compatible = zero(0, 12); // ::a.b.c.d
+  const nat64 = startsWith(bytes, [0, 0x64, 0xff, 0x9b]) && zero(4, 12); // 64:ff9b::/96
+  const isatap = (bytes[8] & 0xfd) === 0 && bytes[9] === 0 && bytes[10] === 0x5e && bytes[11] === 0xfe; // ::0:5efe:a.b.c.d
+  if (mapped || translated || compatible || nat64 || isatap) return isBlockedIpv4(bytes.slice(12));
   return false;
 }
 
@@ -96,4 +105,52 @@ export async function isBlockedUrl(
   if (isBlockedHostname(hostname)) return true;
   const addresses = await resolve(hostname);
   return addresses.length === 0 || addresses.some(isBlockedIp);
+}
+
+/** 연결하려던 호스트가 사설·루프백 등 막아야 할 주소로 해석됐을 때 던진다. */
+export class BlockedAddressError extends Error {
+  readonly code = "ERR_BLOCKED_ADDRESS";
+  constructor(readonly hostname: string) {
+    super(`${hostname} resolves to a blocked address`);
+  }
+}
+
+/** 오류나 그 cause 사슬에 BlockedAddressError가 있는지 확인한다. */
+export function isBlockedAddressError(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current && depth < 10; depth++) {
+    if (current instanceof BlockedAddressError) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
+ * net.connect·tls.connect의 `lookup` 옵션에 넣을 함수를 만든다.
+ * 연결할 때 한 번 조회해 모든 주소를 검사하고, 검사를 통과한 그 주소만 돌려준다.
+ * 검사와 연결이 같은 조회 결과를 쓰므로 DNS rebinding으로 다른 IP에 붙을 수 없다.
+ */
+export function createGuardedLookup(resolve: Resolver = defaultResolver): LookupFunction {
+  return (hostname, options, callback) => {
+    const pick = async () => {
+      if (isBlockedHostname(hostname)) throw new BlockedAddressError(hostname);
+      const addresses = await resolve(hostname);
+      if (addresses.length === 0 || addresses.some(isBlockedIp)) throw new BlockedAddressError(hostname);
+      const family = options.family === "IPv4" ? 4 : options.family === "IPv6" ? 6 : options.family;
+      const entries = addresses
+        .map((address) => ({ address, family: isIP(address) }))
+        .filter((entry) => !family || entry.family === family);
+      if (entries.length === 0) {
+        throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND", hostname });
+      }
+      return entries;
+    };
+    pick().then(
+      (entries) => {
+        if (options.all) callback(null, entries);
+        else callback(null, entries[0].address, entries[0].family);
+      },
+      (error: NodeJS.ErrnoException) => callback(error, "", 0),
+    );
+  };
 }
