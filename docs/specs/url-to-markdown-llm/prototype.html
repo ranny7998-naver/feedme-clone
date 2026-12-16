@@ -1,0 +1,574 @@
+<!--
+  prototype shell: the review chrome every prototype starts from.
+
+  Keep this comment in the prototype you grow from here: it is the contract,
+  and later turns work from that file rather than from this one.
+
+  Contract (extend product screens; keep the review shell):
+  - Product:  .sh-stage contains only end-user product UI. Keep review notes,
+               rationale, instructions, and approval controls in conversation.
+  - Screens:  <section data-screen="slug" data-title="Label"> inside .sh-stage.
+               The selector, arrow keys, and #hash routing build themselves.
+               Use one option per product destination or distinct surface,
+               named by its product role. Keep baselines, variants, comparison
+               labels, steps, indexes, and progress out of names and states.
+               Links may use href="#slug".
+  - States:   "Default" is automatic. A screen declares only representative
+               presets in data-states="Empty,Error". Use natural, screen-specific
+               names. Reserve presets for important multi-step results, forced
+               data or errors, or materially different structure; keep one-click
+               and transient states as interactions. Use data-when="Empty" on
+               preset-only elements. Call prototypeShell.setState("Name") on
+               entry and setState("Default") on exit, including when repeated
+               actions cross a preset condition.
+  - Viewport: "vp (m)" cycles full / 390 / 768. The 390 preset is a
+               fixed-height, internally scrolling phone frame. Start a
+               mobile-first prototype by adding class="sh-vp-390" to <body>
+               (or a bootstrap classList.add before the chrome script runs).
+  - Pinning:  keep in-frame bars (tab bars, CTAs) inside the phone with
+               position: sticky; position: fixed pins to the browser window.
+  - Tokens:   replace the project-tokens block with project tokens copied
+               verbatim. Map differing names to --background, --foreground, and
+               --font afterwards; replace network fonts with a system stack and
+               note that substitution. Without a design system, keep this
+               palette as the finished style. When the project ships dark
+               tokens, copy them under .sh-theme-dark, which the shell sets
+               on both the root element and body, so :root.sh-theme-dark and
+               body.sh-theme-dark work too. A .dark class or a
+               prefers-color-scheme media query copied verbatim would follow
+               the reviewer's system instead of the toggle.
+  - Theme:    the light / dark switch (t) changes the product surface only.
+               It appears only when a .sh-theme-dark rule declares dark tokens,
+               so a prototype without them carries no theme control. Prototypes
+               always load light; the review bar keeps its own dark styling in
+               both themes so it still reads as chrome.
+  - Placeholders: .wf-pic stands in for pictures the prototype has no real
+               files for. Use real text everywhere text belongs.
+
+  - Chrome:   Keep exactly the screen selector, selected-screen state selector,
+               viewport cycle, and theme toggle.
+
+  Self-contained by design: no build, no framework, no network.
+-->
+<meta charset="utf-8">
+<title>URL → Markdown 프로토타입</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* ── project tokens: copied verbatim from app/globals.css (Inter → system stack) ── */
+  :root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --radius: 0.625rem;
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .sh-theme-dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+  }
+
+  /* ── review chrome (sh-*): keep; extend product styles elsewhere ── */
+  * { box-sizing: border-box }
+  body {
+    margin: 0; padding: 0 0 40px;
+    background: var(--background, #f6f6f6); color: var(--foreground, #3a3a3a);
+    font-family: var(--font, system-ui, sans-serif);
+  }
+  .sh-bar {
+    position: sticky; top: 0; z-index: 999;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    padding: 8px 12px; background: #191a1c; color: #d7d7d7;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .sh-bar b, .sh-control-label { color: #8a8f98; font-weight: 500 }
+  .sh-control { display: inline-flex; gap: 5px; align-items: center }
+  .sh-bar button {
+    border: 1px solid #3a3d42; background: none; color: inherit;
+    font: inherit; padding: 2px 9px; border-radius: 99px; cursor: pointer;
+  }
+  .sh-bar select {
+    width: 170px; border: 1px solid #3a3d42; background: #232428; color: inherit;
+    font: inherit; padding: 3px 28px 3px 9px; border-radius: 7px; cursor: pointer;
+    color-scheme: dark;
+  }
+  #sh-screen { width: 190px }
+  .sh-bar button.on { background: #d7d7d7; color: #191a1c; border-color: #d7d7d7 }
+  .sh-theme { display: inline-flex; border: 1px solid #3a3d42; border-radius: 99px; overflow: hidden }
+  .sh-theme button { border: 0; border-radius: 0; padding: 2px 10px }
+  .sh-spacer { flex: 1 }
+  .sh-stage { max-width: 960px; margin: 0 auto; padding: 12px 16px 0 }
+  [hidden] { display: none !important }
+
+  /* viewport presets */
+  .sh-vp-390 .sh-stage {
+    max-width: 390px; background: var(--background, #f6f6f6);
+    border: 10px solid #191a1c; border-radius: 28px;
+    padding: 16px 12px; height: min(844px, calc(100dvh - 52px));
+    overflow-y: auto; margin-top: 12px;
+  }
+  .sh-vp-768 .sh-stage {
+    max-width: 768px; border: 1px solid #c4c4c4; border-radius: 12px;
+    padding: 16px; margin-top: 12px;
+  }
+
+  /* placeholders */
+  .wf-pic  { border-radius: 4px; background:
+             repeating-linear-gradient(45deg, #e9e9e9, #e9e9e9 6px, #f2f2f2 6px, #f2f2f2 12px) }
+  .sh-theme-dark .wf-pic { background: repeating-linear-gradient(45deg,
+             color-mix(in srgb, var(--foreground) 16%, transparent) 0 6px,
+             color-mix(in srgb, var(--foreground) 8%, transparent) 6px 12px) }
+
+  /* ── product ── */
+  .app { display: flex; flex-direction: column; gap: 24px; font-size: 14px; line-height: 1.5 }
+  .app-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px }
+  .brand-mark { width: 28px; height: 28px; border-radius: calc(var(--radius) * .8); background: var(--primary); color: var(--primary-foreground);
+    display: grid; place-items: center; font: 600 12px/1 var(--mono) }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px;
+    border-radius: calc(var(--radius) * .8); border: 1px solid transparent; font: 500 14px/1 var(--font); cursor: pointer; white-space: nowrap;
+    background: var(--primary); color: var(--primary-foreground) }
+  .btn:disabled { opacity: .5; cursor: not-allowed }
+  .btn.outline { background: var(--background); color: var(--foreground); border-color: var(--border) }
+  .btn.outline:hover { background: var(--accent) }
+  .btn.ghost { background: transparent; color: var(--foreground) }
+  .btn.ghost:hover { background: var(--accent) }
+  .btn.icon { width: 36px; padding: 0 }
+  .btn.sm { height: 32px; padding: 0 12px; font-size: 13px }
+  .btn:focus-visible, .input:focus-visible, .chip:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in oklch, var(--ring) 50%, transparent); outline-offset: 1px }
+  svg.i { width: 16px; height: 16px; flex: none }
+
+  .hero { text-align: center; display: flex; flex-direction: column; gap: 6px; padding-top: 24px }
+  .hero h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em }
+  .hero p { margin: 0; color: var(--muted-foreground) }
+  .url-form { display: flex; gap: 8px; max-width: 680px; width: 100%; margin: 0 auto }
+  .field { position: relative; flex: 1; min-width: 0 }
+  .input { width: 100%; height: 40px; border: 1px solid var(--input); border-radius: calc(var(--radius) * .8); background: transparent;
+    color: var(--foreground); font: 14px var(--font); padding: 0 40px 0 12px }
+  .input[aria-invalid="true"] { border-color: var(--destructive) }
+  .field .clear { position: absolute; right: 2px; top: 2px; height: 36px; width: 36px }
+  .url-form .btn { height: 40px }
+  .field-error { max-width: 680px; margin: -16px auto 0; width: 100%; color: var(--destructive); font-size: 13px }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start }
+  .panel { position: sticky; top: 52px; display: flex; flex-direction: column; gap: 20px; border: 1px solid var(--border);
+    border-radius: var(--radius); background: var(--card); padding: 16px }
+  .panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--muted-foreground) }
+  .stack { display: flex; flex-direction: column; gap: 8px }
+  .row { display: flex; gap: 8px }
+  .row > .btn { flex: 1 }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px }
+  .chip { height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--background);
+    color: var(--foreground); font: 13px var(--font); cursor: pointer }
+  .chip[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary) }
+  textarea { width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--input); border-radius: calc(var(--radius) * .8);
+    background: transparent; color: var(--foreground); font: 13px/1.5 var(--font); padding: 8px 10px }
+  .hint { margin: 0; font-size: 12px; color: var(--muted-foreground) }
+  .sep { height: 1px; background: var(--border); margin: 0 -16px }
+
+  .doc { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden }
+  .doc-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px }
+  .doc-head h2 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted-foreground); font-size: 13px }
+  .meta a { color: inherit }
+  .md { padding: 8px 24px 24px; font-size: 15px; line-height: 1.75 }
+  .md h2 { font-size: 18px; margin: 28px 0 8px }
+  .md p { margin: 12px 0 }
+  .md a { color: var(--foreground); text-underline-offset: 3px }
+  .md code { font: 13px var(--mono); background: var(--muted); padding: 1px 5px; border-radius: 4px }
+  .md pre { background: var(--muted); padding: 12px 14px; border-radius: calc(var(--radius) * .8); overflow-x: auto; font: 13px/1.6 var(--mono) }
+  .md pre code { background: none; padding: 0 }
+  .md blockquote { margin: 16px 0; padding: 2px 16px; border-left: 3px solid var(--border); color: var(--muted-foreground) }
+  .md ul { padding-left: 20px }
+  .md .wf-pic { height: 180px; margin: 16px 0 4px }
+  .md figcaption { font-size: 13px; color: var(--muted-foreground) }
+
+  .skel { background: var(--muted); border-radius: 6px; animation: pulse 1.4s ease-in-out infinite }
+  @keyframes pulse { 50% { opacity: .5 } }
+  .alert { max-width: 680px; margin: 0 auto; width: 100%; display: flex; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; background: var(--card); color: var(--destructive) }
+  .alert strong { display: block; font-weight: 500; margin-bottom: 2px }
+  .alert p { margin: 0; color: var(--muted-foreground) }
+  .empty { max-width: 680px; margin: 0 auto; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px }
+  .empty div { border: 1px dashed var(--border); border-radius: var(--radius); padding: 14px; color: var(--muted-foreground); font-size: 13px }
+  .empty b { display: block; color: var(--foreground); font-weight: 500; margin-bottom: 2px }
+
+  .toast { position: sticky; bottom: 16px; margin: 0 auto; width: fit-content; max-width: 100%; display: flex; gap: 10px; align-items: center;
+    background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 16px; box-shadow: 0 8px 24px oklch(0 0 0 / 12%); font-size: 14px }
+
+  /* narrow: stack, export panel before the article */
+  .sh-vp-390 .layout, .sh-vp-768 .layout { grid-template-columns: 1fr }
+  .sh-vp-390 .panel, .sh-vp-768 .panel { position: static; order: -1 }
+  .sh-vp-390 .hero h1 { font-size: 22px }
+  .sh-vp-390 .url-form { flex-wrap: wrap }
+  .sh-vp-390 .url-form .field { flex-basis: 100% }
+  .sh-vp-390 .url-form .btn { flex: 1 }
+  .sh-vp-390 .empty { grid-template-columns: 1fr }
+  .sh-vp-390 .doc-head, .sh-vp-390 .md { padding-left: 16px; padding-right: 16px }
+  @media (max-width: 760px) {
+    .layout { grid-template-columns: 1fr } .panel { position: static; order: -1 }
+    .empty { grid-template-columns: 1fr }
+  }
+</style>
+
+<header class="sh-bar">
+  <b>proto</b>
+  <label class="sh-control"><span class="sh-control-label">screen</span><select id="sh-screen"></select></label>
+  <span class="sh-spacer"></span>
+  <label class="sh-control"><span class="sh-control-label">state</span><select id="sh-state"></select></label>
+  <button id="sh-vp">vp: full (m)</button>
+  <div class="sh-theme" id="sh-theme" role="group" aria-label="theme (t)" hidden>
+    <button data-theme="light">light</button><button data-theme="dark">dark</button>
+  </div>
+</header>
+
+<main class="sh-stage">
+  <section data-screen="converter" data-title="변환기" data-states="변환 중,결과,결과 (저자 없음),페이지 없음,시간 초과,본문 없음">
+    <div class="app">
+      <header class="app-header" data-component="new:AppHeader">
+        <div class="brand"><span class="brand-mark">md</span>URL → Markdown</div>
+        <button class="btn ghost icon" id="theme-toggle" data-component="Button" aria-label="다크모드 전환" title="다크모드 전환">
+          <svg class="i" id="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg class="i" id="ico-sun" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+      </header>
+
+      <div class="hero">
+        <h1>웹 페이지를 Markdown으로</h1>
+        <p>본문만 뽑아 ChatGPT나 Claude에 바로 넘기세요.</p>
+      </div>
+
+      <form class="url-form" id="url-form" data-component="Field" novalidate>
+        <div class="field">
+          <input class="input" id="url" data-component="Input" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/article" aria-label="웹 페이지 주소">
+          <button type="button" class="btn ghost icon clear" id="clear" data-component="Button" aria-label="지우기" title="지우기" hidden>
+            <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <button class="btn" id="convert" data-component="Button" type="submit">변환</button>
+      </form>
+      <p class="field-error" id="url-error" hidden>http:// 또는 https://로 시작하는 웹 페이지 주소를 입력하세요.</p>
+
+      <!-- empty -->
+      <div class="empty" data-when="Default" data-component="Empty">
+        <div><b>1. 주소 붙여넣기</b>기사, 블로그, 문서 페이지 주소를 넣으세요.</div>
+        <div><b>2. 본문만 추출</b>광고와 메뉴를 걷어 내고 Markdown으로 바꿉니다.</div>
+        <div><b>3. 복사하거나 넘기기</b>복사, .md 저장, LLM으로 바로 열기.</div>
+      </div>
+
+      <!-- loading -->
+      <div class="layout" data-when="변환 중" aria-busy="true" aria-label="변환 중">
+        <div class="doc" data-component="Skeleton">
+          <div class="doc-head"><div class="skel" style="height:26px;width:70%"></div><div class="skel" style="height:14px;width:40%"></div></div>
+          <div class="md stack" style="padding-top:20px">
+            <div class="skel" style="height:14px"></div><div class="skel" style="height:14px;width:92%"></div><div class="skel" style="height:14px;width:85%"></div>
+            <div class="skel" style="height:14px;width:60%"></div><div class="skel" style="height:14px;width:95%"></div>
+          </div>
+        </div>
+        <div class="panel" data-component="Skeleton"><div class="skel" style="height:32px"></div><div class="skel" style="height:80px"></div><div class="skel" style="height:32px"></div></div>
+      </div>
+
+      <!-- errors -->
+      <div class="alert" role="alert" data-when="페이지 없음" data-component="Alert">
+        <svg class="i" style="margin-top:2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+        <div><strong>페이지를 찾을 수 없습니다 (404)</strong><p>주소가 맞는지 확인하세요. 페이지가 삭제되었거나 옮겨졌을 수 있습니다.</p></div>
+      </div>
+      <div class="alert" role="alert" data-when="시간 초과" data-component="Alert">
+        <svg class="i" style="margin-top:2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <div><strong>페이지가 응답하지 않습니다</strong><p>15초 안에 응답이 없어 중단했습니다. 잠시 뒤 다시 시도하세요.</p></div>
+      </div>
+      <div class="alert" role="alert" data-when="본문 없음" data-component="Alert">
+        <svg class="i" style="margin-top:2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+        <div><strong>본문을 찾지 못했습니다</strong><p>로그인이 필요하거나, 스크립트로 내용을 그리는 페이지일 수 있습니다.</p></div>
+      </div>
+
+      <!-- result -->
+      <div class="layout" data-when="결과,결과 (저자 없음)">
+        <article class="doc" data-component="Card">
+          <header class="doc-head">
+            <h2 data-when="결과">프런트엔드 빌드 도구의 10년: Grunt에서 Turbopack까지</h2>
+            <h2 data-when="결과 (저자 없음)">Release notes — v4.12.0</h2>
+            <div class="meta" data-when="결과"><span>김서연</span><span>·</span><span>devlog.example.kr</span><span>·</span><span>단어 2,847개</span></div>
+            <div class="meta" data-when="결과 (저자 없음)"><span>docs.example.io</span><span>·</span><span>단어 312개</span></div>
+          </header>
+          <div class="md" data-component="new:MarkdownView">
+            <p>2014년의 프런트엔드 빌드는 <code>Gruntfile.js</code> 하나에 수백 줄의 설정을 쌓는 일이었습니다. 지금은 설정 파일 없이 <code>next dev</code> 한 줄로 시작합니다. 그 사이 무엇이 바뀌었는지 정리해 봅니다.</p>
+            <h2>작업 실행기의 시대</h2>
+            <p>Grunt와 Gulp는 파일을 읽고, 변환하고, 다시 쓰는 일을 순서대로 묶어 주었습니다. 모듈이라는 개념은 아직 빌드 도구의 관심사가 아니었습니다.</p>
+            <ul><li>Grunt (2012): 설정 중심, 임시 파일을 디스크에 씀</li><li>Gulp (2013): 스트림 중심, 코드로 작업을 정의</li></ul>
+            <blockquote>“빌드가 3분 걸리면, 사람들은 저장 버튼을 덜 누릅니다.”</blockquote>
+            <h2>번들러가 중심이 되다</h2>
+            <p>webpack은 모든 자원을 모듈 그래프로 보았습니다. 대신 설정은 더 복잡해졌고, 큰 프로젝트에서는 콜드 스타트가 수십 초를 넘겼습니다.</p>
+            <pre><code>module.exports = {
+  entry: './src/index.js',
+  module: { rules: [{ test: /\.tsx?$/, use: 'ts-loader' }] },
+};</code></pre>
+            <div class="wf-pic" role="img" aria-label="빌드 시간 비교 그래프"></div>
+            <figcaption>그림 1. 같은 프로젝트의 콜드 스타트 시간 비교</figcaption>
+            <p>자세한 측정 방법은 <a href="#converter">부록</a>에 적었습니다.</p>
+          </div>
+        </article>
+
+        <aside class="panel" aria-label="내보내기" data-component="Card">
+          <div>
+            <h3>Markdown</h3>
+            <div class="row">
+              <button class="btn outline sm" data-component="Button" data-action="copy">
+                <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>복사하기</button>
+              <button class="btn outline sm" data-component="Button" data-action="download">
+                <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>.md 저장</button>
+            </div>
+          </div>
+          <div class="sep"></div>
+          <div class="stack">
+            <h3 style="margin:0">LLM으로 열기</h3>
+            <div class="chips" role="group" aria-label="앞에 붙일 프롬프트" data-component="ToggleGroup">
+              <button class="chip" aria-pressed="false" data-prompt="요약해줘">요약해줘</button>
+              <button class="chip" aria-pressed="false" data-prompt="한국어로 번역해줘">한국어로 번역해줘</button>
+              <button class="chip" aria-pressed="false" data-prompt="쉽게 설명해줘">쉽게 설명해줘</button>
+              <button class="chip" aria-pressed="false" data-prompt="custom">직접 입력</button>
+            </div>
+            <textarea id="custom-prompt" data-component="Textarea" placeholder="예: 핵심 주장 3개와 반론을 정리해줘" aria-label="직접 입력한 프롬프트" hidden></textarea>
+            <p class="hint" id="prompt-hint">프롬프트 없이 본문만 넘깁니다.</p>
+            <div class="row">
+              <button class="btn sm" data-component="Button" data-action="chatgpt">ChatGPT로 열기</button>
+              <button class="btn sm" data-component="Button" data-action="claude">Claude로 열기</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="toast" id="toast" role="status" data-component="Sonner" hidden>
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 6 9 17l-5-5"/></svg>
+        <span id="toast-text"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const stage = document.querySelector('.sh-stage');
+  const screens = [...stage.querySelectorAll('[data-screen]')];
+  const screenSelect = document.getElementById('sh-screen');
+  const stateSelect = document.getElementById('sh-state');
+  const vpBtn = document.getElementById('sh-vp');
+  const themeCtl = document.getElementById('sh-theme');
+  const themeBtns = [...themeCtl.querySelectorAll('button')];
+  let current = null;
+  let currentStates = [];
+
+  screens.forEach(s => {
+    const option = document.createElement('option');
+    option.textContent = s.dataset.title || s.dataset.screen;
+    option.value = s.dataset.screen;
+    screenSelect.append(option);
+  });
+  screenSelect.onchange = () => show(screenSelect.value);
+
+  function show(slug) {
+    current = screens.find(s => s.dataset.screen === slug) || screens[0];
+    screens.forEach(s => s.hidden = s !== current);
+    screenSelect.value = current.dataset.screen;
+    history.replaceState(null, '', '#' + current.dataset.screen);
+    buildStates();
+  }
+
+  function buildStates() {
+    const declared = (current.dataset.states || '').split(',').map(x => x.trim()).filter(Boolean);
+    currentStates = ['Default', ...declared.filter(name => name !== 'Default')];
+    stateSelect.innerHTML = '';
+    currentStates.forEach(name => {
+      const option = document.createElement('option');
+      option.textContent = name;
+      option.value = name;
+      stateSelect.append(option);
+    });
+    applyState('Default');
+  }
+
+  function applyState(name) {
+    const active = currentStates.includes(name) ? name : 'Default';
+    current.querySelectorAll('[data-when]').forEach(el => {
+      el.hidden = !el.dataset.when.split(',').map(x => x.trim()).includes(active);
+    });
+    stateSelect.value = active;
+  }
+  stateSelect.onchange = () => applyState(stateSelect.value);
+
+  window.prototypeShell = {
+    showScreen: show,
+    setState: applyState,
+    getScreen: () => current?.dataset.screen,
+    getState: () => stateSelect.value
+  };
+
+  const VPS = ['full', '390', '768'];
+  let vp = VPS.find(v => document.body.classList.contains('sh-vp-' + v)) || 'full';
+  function applyVp() {
+    VPS.forEach(v => document.body.classList.toggle('sh-vp-' + v, v === vp && v !== 'full'));
+    vpBtn.textContent = 'vp: ' + vp + ' (m)';
+    vpBtn.classList.toggle('on', vp !== 'full');
+  }
+  vpBtn.onclick = () => { vp = VPS[(VPS.indexOf(vp) + 1) % VPS.length]; applyVp(); };
+  applyVp();
+
+  const hasDark = [...document.styleSheets].some(sheet => {
+    try {
+      return [...sheet.cssRules].some(rule => (rule.selectorText || '')
+        .split(',').some(part => /\.sh-theme-dark$/.test(part.trim())));
+    } catch { return false }
+  });
+  let dark = false;
+  function applyTheme() {
+    document.documentElement.classList.toggle('sh-theme-dark', dark);
+    document.body.classList.toggle('sh-theme-dark', dark);
+    themeBtns.forEach(b => b.classList.toggle('on', (b.dataset.theme === 'dark') === dark));
+  }
+  themeCtl.hidden = !hasDark;
+  themeBtns.forEach(b => b.onclick = () => { dark = b.dataset.theme === 'dark'; applyTheme(); });
+  applyTheme();
+
+  addEventListener('keydown', e => {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const i = screens.indexOf(current);
+    if (e.key === 'ArrowRight') show(screens[(i + 1) % screens.length].dataset.screen);
+    if (e.key === 'ArrowLeft') show(screens[(i - 1 + screens.length) % screens.length].dataset.screen);
+    if (e.key === 'm') vpBtn.click();
+    if (e.key === 't' && !themeCtl.hidden) { dark = !dark; applyTheme(); }
+  });
+
+  addEventListener('hashchange', () => show(location.hash.slice(1)));
+  show(location.hash.slice(1));
+</script>
+
+<script>
+  /* product interactions */
+  const $ = id => document.getElementById(id);
+  const urlInput = $('url'), clearBtn = $('clear'), convertBtn = $('convert'), urlError = $('url-error');
+  const chips = [...document.querySelectorAll('.chip')];
+  const custom = $('custom-prompt'), hint = $('prompt-hint');
+  const toast = $('toast'), toastText = $('toast-text');
+  const SAMPLE = {
+    '결과': 'https://devlog.example.kr/posts/frontend-build-tools-decade',
+    '결과 (저자 없음)': 'https://docs.example.io/changelog/v4-12-0',
+    '페이지 없음': 'https://devlog.example.kr/posts/deleted-post',
+    '시간 초과': 'https://slow.example.net/very/slow/page',
+    '본문 없음': 'https://app.example.com/dashboard',
+    '변환 중': 'https://devlog.example.kr/posts/frontend-build-tools-decade'
+  };
+  let timer = null, toastTimer = null;
+
+  function syncInputUi() {
+    clearBtn.hidden = !urlInput.value && prototypeShell.getState() === 'Default';
+    const busy = prototypeShell.getState() === '변환 중';
+    convertBtn.disabled = busy; urlInput.disabled = busy;
+    convertBtn.textContent = busy ? '변환 중…' : '변환';
+  }
+  function setState(name) { prototypeShell.setState(name); syncInputUi(); }
+  function resetPrompt() {
+    chips.forEach(c => c.setAttribute('aria-pressed', 'false'));
+    custom.value = ''; custom.hidden = true; updateHint();
+  }
+  function selectedPrompt() {
+    const on = chips.find(c => c.getAttribute('aria-pressed') === 'true');
+    if (!on) return '';
+    return on.dataset.prompt === 'custom' ? custom.value.trim() : on.dataset.prompt;
+  }
+  function updateHint() {
+    const p = selectedPrompt();
+    hint.textContent = p ? `“${p}”를 본문 앞에 붙여 넘깁니다.` : '프롬프트 없이 본문만 넘깁니다.';
+  }
+  function showToast(msg) {
+    toastText.textContent = msg; toast.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.hidden = true, 3500);
+  }
+
+  stateSelect.addEventListener('change', () => {
+    clearTimeout(timer); urlError.hidden = true; urlInput.removeAttribute('aria-invalid');
+    const s = stateSelect.value;
+    urlInput.value = SAMPLE[s] || '';
+    if (s === 'Default') resetPrompt();
+    syncInputUi();
+  });
+
+  urlInput.addEventListener('input', () => { urlError.hidden = true; urlInput.removeAttribute('aria-invalid'); syncInputUi(); });
+
+  $('url-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = urlInput.value.trim();
+    let ok = false; try { ok = /^https?:$/.test(new URL(v).protocol); } catch {}
+    if (!ok) { urlError.hidden = false; urlInput.setAttribute('aria-invalid', 'true'); urlInput.focus(); return; }
+    resetPrompt(); setState('변환 중');
+    const target = /404|deleted/.test(v) ? '페이지 없음' : /slow|timeout/.test(v) ? '시간 초과'
+      : /dashboard|login/.test(v) ? '본문 없음' : /changelog|docs\./.test(v) ? '결과 (저자 없음)' : '결과';
+    timer = setTimeout(() => setState(target), 1200);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    clearTimeout(timer); urlInput.value = ''; urlError.hidden = true; urlInput.removeAttribute('aria-invalid');
+    resetPrompt(); toast.hidden = true; setState('Default'); urlInput.focus();
+  });
+
+  chips.forEach(c => c.addEventListener('click', () => {
+    const was = c.getAttribute('aria-pressed') === 'true';
+    chips.forEach(x => x.setAttribute('aria-pressed', 'false'));
+    if (!was) c.setAttribute('aria-pressed', 'true');
+    custom.hidden = !(c.dataset.prompt === 'custom' && !was);
+    if (!custom.hidden) custom.focus();
+    updateHint();
+  }));
+  custom.addEventListener('input', updateHint);
+
+  document.querySelectorAll('[data-action]').forEach(b => b.addEventListener('click', () => {
+    const a = b.dataset.action;
+    if (a === 'copy') showToast('Markdown을 복사했습니다.');
+    if (a === 'download') showToast('frontend-build-tools-decade.md 파일을 저장했습니다.');
+    if (a === 'chatgpt' || a === 'claude') {
+      const name = a === 'chatgpt' ? 'ChatGPT' : 'Claude';
+      showToast(`복사했습니다. 새로 열린 ${name} 탭에서 붙여넣으세요.`);
+    }
+  }));
+
+  $('theme-toggle').addEventListener('click', () => {
+    const goDark = !document.documentElement.classList.contains('sh-theme-dark');
+    themeCtl.querySelector(`[data-theme="${goDark ? 'dark' : 'light'}"]`).click();
+  });
+  new MutationObserver(() => {
+    const d = document.documentElement.classList.contains('sh-theme-dark');
+    $('ico-moon').toggleAttribute('hidden', d); $('ico-sun').toggleAttribute('hidden', !d);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  syncInputUi();
+</script>
