@@ -174,3 +174,14 @@ test("직접 입력한 프롬프트는 브라우저 저장소에 남기지 않�
   expect(document.cookie).not.toContain("비밀");
   setItem.mockRestore();
 });
+
+test("클립보드 API가 없는 환경에서도 새 탭을 열고 실패를 알린다", async () => {
+  Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  render(<Converter />);
+  await convert();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "ChatGPT로 열기" }));
+  });
+  const { toast } = await import("sonner");
+  expect(toast.error).toHaveBeenCalled();
+});

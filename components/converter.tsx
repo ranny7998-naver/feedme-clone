@@ -142,7 +142,8 @@ export function Converter() {
   async function openInLlm(data: ConvertSuccess, target: LlmTarget) {
     const { label, url: destination } = LLM_TARGETS[target];
     // 클립보드 쓰기와 새 탭 열기는 같은 클릭(사용자 활성화) 안에서 시작해야 한다.
-    const copied = navigator.clipboard.writeText(buildClipboardText(data.markdown, prompt));
+    const text = buildClipboardText(data.markdown, prompt);
+    const copied = Promise.resolve().then(() => navigator.clipboard.writeText(text));
     window.open(destination, "_blank", "noopener,noreferrer");
     try {
       await copied;
