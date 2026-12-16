@@ -113,7 +113,7 @@ export function SavedArticleList({ articles }: { articles: SavedArticleSummary[]
           <AlertDialogHeader>
             <AlertDialogTitle>저장한 글을 삭제할까요?</AlertDialogTitle>
             <AlertDialogDescription>
-              “{pending?.title || pending?.domain}”을(를) 삭제하면 되돌릴 수 없습니다.
+              “{pending?.title || pending?.domain}” ({pending?.site || pending?.domain})을(를) 삭제하면 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
