@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 // 로그인이 필요한 경로. 나머지 경로는 로그인 없이 열린다.
-const PROTECTED_PATHS = ['/settings']
+const PROTECTED_PATHS = ['/settings', '/saved']
 
 function isProtected(pathname: string) {
   return PROTECTED_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
